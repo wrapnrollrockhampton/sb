@@ -2,7 +2,7 @@
 // Update strategy: network-first for HTML/version so devices always get the latest;
 // only cache *successful* responses (never broken/partial ones) to avoid white screens.
 // The app also polls version.json and force-reloads (clearing caches) when the version changes.
-var CACHE_NAME = 'taxinvoice-v1.0.2';
+var CACHE_NAME = 'taxinvoice-v1.0.5';
 var APP_SHELL = ['./index.html','./manifest.json','./logo-192.png'];
 
 self.addEventListener('install', function(e){

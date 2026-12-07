@@ -202,15 +202,16 @@ button,input,select,textarea{font-family:inherit}
 .inv .i-sum tr.t td{font-size:18px;font-weight:700;padding-top:8px}
 .inv .i-sum .ul{border-bottom:1.5px solid #111;display:inline-block;min-width:70px;text-align:right}
 .inv .i-paid{font-size:14px;margin-top:6px;text-align:right}
-.inv .i-rebate{margin-top:32px;font-size:16px}
-.inv .i-rebate td{padding-right:28px}
+.inv .i-rebate{margin-top:32px;font-size:16px;display:flex;gap:28px;align-items:flex-start}
+.inv .i-rebate .h{white-space:nowrap}
+.inv .i-rebate .pn{white-space:nowrap}
+.inv .i-rebate .pt{margin-top:2px}
 .inv .i-funds{margin-top:16px;font-size:16px;line-height:1.55}
 .inv table.i-ftbl{width:430px;align-self:flex-start;border:1.2px solid #111;font-size:14.5px}
 .inv .i-ftbl th{font-family:Arial,Helvetica,sans-serif;font-size:13px;font-weight:700;text-align:left;background:#eef0f2;padding:6px 12px;border:1px solid #111}
 .inv .i-ftbl td{padding:5px 12px;border:1px solid #111;line-height:1.25}
-.inv .i-ftbl td.num{font-family:Arial,Helvetica,sans-serif;font-weight:600;letter-spacing:.02em}
-.inv .i-ftbl td.na{color:#666}
-.inv .i-meta,.inv .i-rebate{align-self:flex-start}
+.inv .i-ftbl td.num{font-family:Arial,Helvetica,sans-serif;font-weight:600}
+.inv .i-meta{align-self:flex-start}
 .inv .i-foot{flex-shrink:0}
 .inv .i-funds{margin-bottom:24px}
 .inv .i-notes{margin-top:22px;font-size:14px;white-space:pre-wrap}
@@ -440,9 +441,9 @@ button,input,select,textarea{font-family:inherit}
 // ═══════════════════════════════════════════════════════════════
 // CONFIG — paste your Apps Script /exec URL here so every device
 // gets it without typing. (Can also be set on the login screen.)
-var DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbzauCuDfukDY1wTw9OzetdDFeIdDWTT0b4svJ30BeotDadIgIG35CcuveN10ilAZMgu/exec';
+var DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbyTzAgoU75LsvaiSJJkNPNl1DPmPXBnQ2X0SiLyRX6RRe5JSUYE3TjElLloP8s4sESsBw/exec';
 // APP_VER must match version.json and CACHE_NAME in sw.js
-var APP_VER = '1.0.2';
+var APP_VER = '1.0.5';
 var HTML2PDF_SRC = 'vendor/html2pdf-0.14.0.bundle.min.js';
 // ═══════════════════════════════════════════════════════════════
 
@@ -638,7 +639,7 @@ function formRead(fields){
 function computeTotals(lines){
   var st=S.d.settings, rate=Number(st.gstRate||10), incl=st.priceMode!=='exclusive', total=0, gst=0;
   var out=lines.map(function(l){
-    var qty=Number(l.qty)||0, price=Number(l.unitPrice)||0, has=isTrue(l.gst), amount, lg;
+    var qty=Number(l.qty)||0, price=Number(l.unitPrice)||0, has=isTrue(l.gst)&&st.gstRegistered!=='FALSE', amount, lg;
     if(incl){ amount=r2(qty*price); lg=has?r2(amount*rate/(100+rate)):0; }
     else { var net=r2(qty*price); lg=has?r2(net*rate/100):0; amount=r2(net+lg); }
     total+=amount; gst+=lg;
@@ -647,6 +648,8 @@ function computeTotals(lines){
   total=r2(total); gst=r2(gst);
   return {lines:out, total:total, gst:gst, subtotal:r2(total-gst)};
 }
+function gstOn(){ return S.d.settings.gstRegistered!=='FALSE'; }
+function invGst(inv){ var sn=(inv&&inv.snapshot)||{}; return sn.gstRegistered!==false && sn.gstRegistered!=='FALSE'; }
 function lineLabel(l){
   var s=l.description||'';
   if(String(l.duration||'').trim()) s+=' ('+l.duration+(l.unit?' '+l.unit:'')+')';
@@ -760,7 +763,7 @@ function renderServicePicker(){
   if(!cats.some(function(c){ return c.id===S.draft.catId; })) S.draft.catId=cats[0].id;
   g('nf-cats').innerHTML = cats.length>1 ? cats.map(function(c){ return '<button class="pill'+(c.id===S.draft.catId?' active':'')+'" onclick="S.draft.catId=\''+c.id+'\';saveDraft();renderServicePicker()">'+esc(c.name)+'</button>'; }).join('') : '';
   g('nf-svcs').innerHTML = svcs.filter(function(s){ return s.categoryId===S.draft.catId; }).map(function(s){
-    return '<button class="svc-btn" onclick="addServiceLine(\''+s.id+'\')"><div class="n">'+esc(s.name)+'</div><div class="d">'+esc([s.duration?s.duration+' '+(s.unit||''):(s.unit||''), isTrue(s.gst)?'GST':'GST-free'].filter(String).join(' · '))+'</div><div class="p">'+money(s.price)+'</div></button>';
+    return '<button class="svc-btn" onclick="addServiceLine(\''+s.id+'\')"><div class="n">'+esc(s.name)+'</div><div class="d">'+esc([s.duration?s.duration+' '+(s.unit||''):(s.unit||''), (gstOn()?(isTrue(s.gst)?'GST':'GST-free'):'')].filter(String).join(' · '))+'</div><div class="p">'+money(s.price)+'</div></button>';
   }).join('');
 }
 function addServiceLine(id){
@@ -781,19 +784,20 @@ function renderLines(){
         '<div><label>Unit</label><input value="'+esc(l.unit)+'" placeholder="Mins" oninput="lineSet('+i+',\'unit\',this.value)"></div>'+
         '<div><label>Qty</label><input type="number" min="0" step="any" inputmode="decimal" value="'+esc(l.qty)+'" oninput="lineSet('+i+',\'qty\',this.value,true)"></div>'+
         '<div><label>Price</label><input type="number" min="0" step="0.01" inputmode="decimal" value="'+esc(l.unitPrice)+'" oninput="lineSet('+i+',\'unitPrice\',this.value,true)"></div>'+
-        '<div><label>GST</label><label class="chk" style="height:36px"><input type="checkbox" '+(l.gst?'checked':'')+' onchange="lineSet('+i+',\'gst\',this.checked,true)"></label></div>'+
-        '<div class="line-amt" id="la-'+i+'">'+money(t.amount)+'<small>GST '+money(t.gstAmount)+'</small></div>'+
+        (gstOn()?'<div><label>GST</label><label class="chk" style="height:36px"><input type="checkbox" '+(l.gst?'checked':'')+' onchange="lineSet('+i+',\'gst\',this.checked,true)"></label></div>':'<div></div>')+
+        '<div class="line-amt" id="la-'+i+'">'+money(t.amount)+(gstOn()?'<small>GST '+money(t.gstAmount)+'</small>':'')+'</div>'+
       '</div></div>';
   }).join('');
   renderTotals();
 }
 function lineSet(i,k,v,num){
   S.draft.lines[i][k]=v; saveDraft();
-  if(num){ var t=computeTotals(S.draft.lines).lines[i]; var a=g('la-'+i); if(a) a.innerHTML=money(t.amount)+'<small>GST '+money(t.gstAmount)+'</small>'; renderTotals(); }
+  if(num){ var t=computeTotals(S.draft.lines).lines[i]; var a=g('la-'+i); if(a) a.innerHTML=money(t.amount)+(gstOn()?'<small>GST '+money(t.gstAmount)+'</small>':''); renderTotals(); }
 }
 function removeLine(i){ S.draft.lines.splice(i,1); saveDraft(); renderLines(); }
 function renderTotals(){
   var T=computeTotals(S.draft.lines), incl=S.d.settings.priceMode!=='exclusive';
+  if(!gstOn()){ g('nf-totals').innerHTML='<div class="k grand">Total (no GST — not registered for GST)</div><div class="v grand">'+money(T.total)+'</div>'; return; }
   g('nf-totals').innerHTML='<div class="k">Subtotal (excl. GST)</div><div class="v">'+money(T.subtotal)+'</div><div class="k">GST ('+esc(S.d.settings.gstRate||10)+'%'+(incl?', included':'')+')</div><div class="v">'+money(T.gst)+'</div><div class="k grand">Total including GST</div><div class="v grand">'+money(T.total)+'</div>';
 }
 
@@ -805,7 +809,7 @@ function draftToInvoice(){
   var T=computeTotals(d.lines.filter(function(l){ return String(l.description||'').trim() || Number(l.unitPrice); }));
   var snapshot={
     legalName:st.legalName, businessName:st.businessName, abn:st.abn, email:st.email, phone:st.phone, website:st.website,
-    invoiceTitle:st.invoiceTitle, rebateHeading:st.rebateHeading, fundLineLabel:st.fundLineLabel, footerNote:st.footerNote,
+    gstRegistered:st.gstRegistered!=='FALSE', invoiceTitle:st.gstRegistered==='FALSE'?(st.invoiceTitleNoGst||'INVOICE/RECEIPT'):st.invoiceTitle, rebateHeading:st.rebateHeading, fundLineLabel:st.fundLineLabel, footerNote:st.footerNote,
     branch:{name:b.name||'', address1:b.address1||'', address2:b.address2||'', suburb:b.suburb||'', state:b.state||'', postcode:b.postcode||'', phone:b.phone||'', email:b.email||''},
     provider:{name:p.name||'', title:p.title||''},
     funds:fundsFor(d.providerId,d.branchId)
@@ -825,29 +829,35 @@ function reviewDraft(){
 function invoiceHtml(inv){
   var sn=inv.snapshot||{}, b=sn.branch||{}, st=S.d.settings, logo=st.logo;
   var cityLine=[b.suburb, b.state, b.postcode].filter(String).join('  ');
+  var norm=function(x){ return String(x||'').toLowerCase().replace(/[^a-z0-9]/g,''); };
+  // skip the suburb/state/postcode line if an address line already ends with it (avoids printing it twice)
+  if(cityLine && [b.address1,b.address2].some(function(a){ var na=norm(a), nc=norm(cityLine); return na && nc && na.slice(-nc.length)===nc; })) cityLine='';
   var branchLines=[b.name, b.address1, b.address2, cityLine].filter(function(x){ return String(x||'').trim(); }).map(esc);
   if(b.phone) branchLines.push('Phone number: '+esc(b.phone));
   var big=sn.legalName||sn.businessName||'';
+  var G=invGst(inv);
   var rows=(inv.lines||[]).map(function(l,i){
-    return '<tr><td class="c">'+(i===0?esc(inv.clientName):'')+'</td><td>'+esc(lineLabel(l))+(l.itemCode?' <span class="code">(Item '+esc(l.itemCode)+')</span>':'')+'</td><td class="n">'+money(l.amount)+'</td><td class="n">'+money(l.gstAmount)+'</td></tr>';
+    return '<tr><td class="c">'+(i===0?esc(inv.clientName):'')+'</td><td>'+esc(lineLabel(l))+(l.itemCode?' <span class="code">(Item '+esc(l.itemCode)+')</span>':'')+'</td><td class="n">'+money(l.amount)+'</td>'+(G?'<td class="n">'+money(l.gstAmount)+'</td>':'')+'</tr>';
   }).join('');
   var funds;
   if(st.fundLayout==='list') funds=(sn.funds||[]).map(function(f){ return '<div>'+esc(sn.fundLineLabel||'Provider number for')+' '+esc(f.name)+': '+esc(f.number)+'</div>'; }).join('');
   else funds=(sn.funds||[]).length ? '<table class="i-ftbl"><thead><tr><th>Health Fund</th><th>Provider Number</th></tr></thead><tbody>'+
-    sn.funds.map(function(f){ return '<tr><td>'+esc(f.name)+'</td><td class="'+(f.number==='N/A'?'na':'num')+'">'+esc(f.number)+'</td></tr>'; }).join('')+'</tbody></table>' : '';
+    sn.funds.map(function(f){ return '<tr><td>'+esc(f.name)+'</td><td class="num">'+esc(f.number)+'</td></tr>'; }).join('')+'</tbody></table>' : '';
   var foot=[sn.footerNote, [sn.phone?'Ph '+sn.phone:'', sn.email, sn.website].filter(String).join('  ·  ')].filter(String).map(esc).join('<br>');
   return '<div class="inv">'+
     (inv.status==='Void'?'<div class="i-void">VOID</div>':'')+
     '<div class="i-top">'+esc(sn.businessName||sn.legalName||'')+'</div>'+
     '<table><tr>'+(logo?'<td class="i-logo"><img src="'+esc(logo)+'" alt=""></td>':'')+'<td><div class="i-big">'+esc(big)+'</div>'+(sn.abn?'<div class="i-abn">ABN '+esc(sn.abn)+'</div>':'')+'</td></tr></table>'+
     '<div class="i-branch">'+branchLines.join('<br>')+'</div>'+
-    '<div class="i-title">'+esc(sn.invoiceTitle||'TAX INVOICE/RECEIPT')+'</div>'+
+    '<div class="i-title">'+esc(sn.invoiceTitle||(G?'TAX INVOICE/RECEIPT':'INVOICE/RECEIPT'))+'</div>'+
     '<table class="i-meta" style="width:auto"><tr><td class="k">Invoice Number:</td><td class="v">'+esc(inv.number||'')+'</td></tr><tr><td class="k">Issue Date:</td><td class="v">'+esc(fmtDate(inv.date))+'</td></tr></table>'+
-    '<table class="i-lines"><thead><tr><th>Client Name</th><th>Type of Service</th><th class="n">Fees</th><th class="n">GST</th></tr></thead><tbody>'+rows+'</tbody></table>'+
-    '<table class="i-sum" style="margin-top:10px"><tr><td style="width:170px"></td><td>Total GST</td><td class="n"></td><td class="n">'+money(inv.gst)+'</td></tr>'+
-    '<tr class="t"><td></td><td>Total Including GST</td><td class="n"><span class="ul">'+money(inv.total)+'</span></td><td class="n"></td></tr></table>'+
+    '<table class="i-lines"><thead><tr><th>Client Name</th><th>Type of Service</th><th class="n">Fees</th>'+(G?'<th class="n">GST</th>':'')+'</tr></thead><tbody>'+rows+'</tbody></table>'+
+    (G?'<table class="i-sum" style="margin-top:10px"><tr><td style="width:170px"></td><td>Total GST</td><td class="n"></td><td class="n">'+money(inv.gst)+'</td></tr>'+
+    '<tr class="t"><td></td><td>Total Including GST</td><td class="n"><span class="ul">'+money(inv.total)+'</span></td><td class="n"></td></tr></table>'
+    :'<table class="i-sum" style="margin-top:10px"><tr class="t"><td style="width:170px"></td><td>Total</td><td class="n"><span class="ul">'+money(inv.total)+'</span></td></tr>'+
+    '<tr><td></td><td colspan="2" style="font-size:14px">No GST has been charged.</td></tr></table>')+
     (inv.paymentMethod?'<div class="i-paid">Paid by '+esc(inv.paymentMethod)+'</div>':'')+
-    '<table class="i-rebate" style="width:auto"><tr><td>'+esc(sn.rebateHeading||'For Health Fund Rebate Purpose')+'</td><td>Provider Name: '+esc((sn.provider||{}).name||'')+((sn.provider||{}).title?', '+esc(sn.provider.title):'')+'</td></tr></table>'+
+    '<div class="i-rebate"><div class="h">'+esc(sn.rebateHeading||'For Health Fund Rebate Purpose')+'</div><div><div class="pn">Provider Name: '+esc((sn.provider||{}).name||'')+'</div>'+((sn.provider||{}).title?'<div class="pt">'+esc(sn.provider.title)+'</div>':'')+'</div></div>'+
     '<div class="i-funds">'+funds+'</div>'+
     (inv.notes?'<div class="i-notes">'+esc(inv.notes)+'</div>':'')+
     (foot?'<div class="i-foot">'+foot+'</div>':'')+
@@ -921,7 +931,7 @@ function printInvoice(){
     setTimeout(function(){ window.print(); }, 50);
   });
 }
-function pdfName(inv){ return 'Tax-Invoice-'+String(inv.number||'draft').replace(/[^\w-]+/g,''); }
+function pdfName(inv){ return (invGst(inv)?'Tax-Invoice-':'Invoice-')+String(inv.number||'draft').replace(/[^\w-]+/g,''); }
 
 // ── PDF in the browser (html2pdf, loaded on first use) — the same file is attached to emails
 var H2P=null;
@@ -998,11 +1008,16 @@ function tplVars(inv){
     total:money(inv.total), gst:money(inv.gst), business_name:sn.businessName||sn.legalName||'', legal_name:sn.legalName||'', abn:sn.abn||'',
     branch_name:b.name||'', branch_phone:b.phone||sn.phone||'', branch_email:b.email||sn.email||'',
     branch_address:[b.address1,b.address2,[b.suburb,b.state,b.postcode].filter(String).join(' ')].filter(function(x){return String(x||'').trim();}).join(', '),
-    provider_name:(sn.provider||{}).name||'', services:(inv.lines||[]).map(lineLabel).join(', '), payment_method:inv.paymentMethod||''
+    provider_name:(sn.provider||{}).name||'', services:(inv.lines||[]).map(lineLabel).join(', '), payment_method:inv.paymentMethod||'', invoice_type:invGst(inv)?'Tax Invoice':'Invoice'
   };
 }
-var TPL_VARS=['client_name','client_first_name','invoice_number','invoice_date','total','gst','services','provider_name','business_name','legal_name','abn','branch_name','branch_address','branch_phone','branch_email','payment_method'];
-function fillTpl(str, vars){ return String(str||'').replace(/\{(\w+)\}/g, function(m,k){ return vars.hasOwnProperty(k)?vars[k]:m; }); }
+var TPL_VARS=['client_name','client_first_name','invoice_number','invoice_date','total','gst','services','provider_name','business_name','legal_name','abn','branch_name','branch_address','branch_phone','branch_email','payment_method','invoice_type'];
+function fillTpl(str, vars){
+  var out=String(str||'').replace(/\{(\w+)\}/g, function(m,k){ return vars.hasOwnProperty(k)?vars[k]:m; });
+  // not registered for GST: never call it a "Tax Invoice" or mention GST, even in older templates
+  if(vars.invoice_type==='Invoice') out=out.replace(/Tax Invoice/g,'Invoice').replace(/\s*\((including|incl\.?) GST\)/gi,'');
+  return out;
+}
 function openCompose(){
   var inv=S.view.inv, sender=S.d.sender||{};
   var tpls=(S.d.templates||[]).slice().sort(bySort);
@@ -1012,7 +1027,7 @@ function openCompose(){
   chipInput('em-to', inv.clientEmail?[inv.clientEmail]:[]);
   chipInput('em-cc', []); chipInput('em-bcc', []);
   g('em-ccrow').classList.add('hidden'); g('em-bccrow').classList.add('hidden'); g('em-ccbtn').classList.remove('hidden');
-  if(def) applyTemplate(def.id); else { g('em-subject').value='Tax Invoice #'+inv.number+' from '+(S.d.settings.businessName||''); g('em-body').value=''; }
+  if(def) applyTemplate(def.id); else { g('em-subject').value=(invGst(inv)?'Tax Invoice #':'Invoice #')+inv.number+' from '+(S.d.settings.businessName||''); g('em-body').value=''; }
   g('em-attach').textContent=pdfName(inv)+'.pdf';
   g('em-quota').textContent = sender.quota!=null ? 'Gmail: '+sender.quota+' emails left today' : '';
   g('em-send').disabled=false; g('em-send').textContent='Send';
@@ -1144,6 +1159,8 @@ var BIZ_FIELDS=[
   {k:'footerNote',label:'Footer note',type:'textarea',rows:2},
   {k:'fundLayout',label:'Health fund numbers on the invoice',type:'select',opts:[['table','Table: Health Fund | Provider Number'],['list','Lines: “Provider number for Bupa: …”']]},
   {k:'showNA',label:'List funds without a number as “N/A”',type:'check'},
+  {k:'gstRegistered',label:'Registered for GST (charge GST, issue Tax Invoices)',type:'check',hint:'Off: invoices are titled “INVOICE/RECEIPT”, show no GST column, total = fee, and state “No GST has been charged.” Service GST settings are ignored.'},
+  {k:'invoiceTitleNoGst',label:'Invoice title when not registered for GST',half:true},
   {k:'gstRate',label:'GST rate %',type:'number',half:true},{k:'priceMode',label:'Service prices are',type:'select',opts:[['inclusive','GST inclusive'],['exclusive','GST exclusive (GST added)']],half:true},
   {k:'numberFormat',label:'Invoice number format',half:true,hint:'Tokens: {YYYY} {YY} {MM} {DD}, {DSEQ:2} = count for that day, {SEQ:5} = running number. e.g. INV-{SEQ:5}'},{k:'nextSeq',label:'Next running number {SEQ}',type:'number',half:true},
   {k:'paymentMethods',label:'Payment methods (comma separated)'},
